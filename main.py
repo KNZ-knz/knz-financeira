@@ -72,8 +72,8 @@ def buscar_ofertas_brasil(query: str, max_items: int = 12) -> List[Dict]:
             with DDGS() as ddgs:
                 for r in ddgs.text(q_loja, region="br-pt", timelimit="w", max_results=max_items):
                     href = r.get("href", "")
-                    p = href.split("/")
-                    dominio = p.replace("www.", "") if len(p) > 2 else "Oferta BR"
+                    partes_url = href.split("/")
+                    dominio = partes_url[2].replace("www.", "") if len(partes_url) > 2 else "Oferta BR"
                     resultados.append({
                         "titulo": r.get("title", ""),
                         "fonte": dominio.upper(),
@@ -96,7 +96,7 @@ async def api_promocoes(categoria: str):
         for i in brutos:
             partes = i["title"].split(" - ")
             ofertas.append({
-                "titulo": partes,
+                "titulo": partes[0],
                 "fonte": partes[-1] if len(partes) > 1 else "Monitor BR",
                 "link": i["link"],
                 "tag": "DESTAQUE DO DIA"
@@ -108,7 +108,7 @@ async def api_promocoes(categoria: str):
 
 @app.post("/api/pesquisa-promocao")
 async def api_pesquisa_promo(req: PesquisaRequest):
-    termo = re.sub(r"[<>\"';]", "", req.termo.strip())[:120]
+    termo = re.sub(r"[<>"';]", "", req.termo.strip())[:120]
     ofertas = buscar_ofertas_brasil(termo, 12)
     if len(ofertas) < 4:
         q_enc = termo.replace(" ", "+")
@@ -116,9 +116,9 @@ async def api_pesquisa_promo(req: PesquisaRequest):
         for i in brutos:
             partes = i["title"].split(" - ")
             ofertas.append({
-                "titulo": partes,
+                "titulo": partes[0],
                 "fonte": partes[-1] if len(partes) > 1 else "Busca Web BR",
                 "link": i["link"],
                 "tag": "PRECO ENCONTRADO"
             })
-    return {"ofertas": ofertas[:12], "timestamp": datetime.now().strftime("%d/%m %H:%M")} for i in web_res]}
+    return {"ofertas": ofertas[:12], "timestamp": datetime.now().strftime("%d/%m %H:%M")}
