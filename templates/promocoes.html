@@ -1,0 +1,39 @@
+﻿{% extends 'base.html' %}{% block content %}
+<div class='justify-between mb-6'>
+  <div><h1 style='font-size:28px;font-weight:800'>Knz Radar de Promocoes ao Vivo</h1><p style='color:#94A3B8;font-size:13px'>Busca em tempo real por descontos e cupons por categoria ou produto</p></div>
+  <span id='pt' class='mono' style='font-size:12px;color:#94A3B8'></span>
+</div>
+<div class='card mb-6 flex-row'>
+  <input id='qp' class='input' style='flex:1;min-width:240px' placeholder='Digite o produto (ex: Notebook, iPhone, Air Fryer, Livro)...'>
+  <button onclick='buscaP()' class='btn btn-emerald'>Buscar Menor Preco</button>
+</div>
+<div class='flex-row mb-6'>
+  {% for cat in categorias %}<button onclick="loadP('{{ cat }}',this)" class='cbtn btn btn-dark'>{{ cat }}</button>{% endfor %}
+</div>
+<div id='gp' class='grid-3'><div style='color:#94A3B8'>Carregando ofertas...</div></div>
+<script>
+function renP(ofs) {
+  const g = document.getElementById('gp');
+  if (!ofs || !ofs.length) { g.innerHTML = 'Nenhuma oferta encontrada.'; return; }
+  g.innerHTML = ofs.map(o => `<div class='card' style='display:flex;flex-direction:column;justify-content:space-between'><div><span class='badge' style='color:#34D399;border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.12)'>${o.tag}</span><h3 style='font-size:15px;font-weight:700;margin-bottom:14px'>${o.titulo}</h3></div><div class='justify-between' style='padding-top:12px;border-top:1px solid #1E293B'><span style='font-size:12px;color:#94A3B8'>${o.fonte}</span><a href='${o.link}' target='_blank' class='btn btn-emerald' style='padding:7px 14px;font-size:12px'>Acessar Oferta ↗</a></div></div>`).join('');
+}
+async function loadP(c, el) {
+  document.querySelectorAll('.cbtn').forEach(x => { x.classList.remove('btn-emerald'); x.classList.add('btn-dark'); });
+  if (el) { el.classList.remove('btn-dark'); el.classList.add('btn-emerald'); }
+  document.getElementById('gp').innerHTML = 'Buscando ofertas ao vivo...';
+  const r = await fetch('/api/promocoes/' + encodeURIComponent(c));
+  const d = await r.json();
+  document.getElementById('pt').innerText = 'Atualizado: ' + d.timestamp;
+  renP(d.ofertas);
+}
+async function buscaP() {
+  const termo = document.getElementById('qp').value.trim();
+  if (!termo) return;
+  document.getElementById('gp').innerHTML = 'Varrendo ofertas para ' + termo + '...';
+  const r = await fetch('/api/pesquisa-promocao', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({termo}) });
+  const d = await r.json();
+  renP(d.ofertas);
+}
+window.addEventListener('DOMContentLoaded', () => { const b = document.querySelector('.cbtn'); if (b) b.click(); });
+</script>
+{% endblock %}

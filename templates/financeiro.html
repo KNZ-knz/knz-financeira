@@ -1,0 +1,123 @@
+﻿{% extends 'base.html' %}{% block content %}
+<div class='justify-between mb-6'>
+  <div><h1 style='font-size:28px;font-weight:800'>Terminal de Investimentos & Alocacao</h1><p style='color:#94A3B8;font-size:13px'>Banco Central • B3 • Fundos Imobiliarios • Comite de Estrategia Knz</p></div>
+  <div class='flex-row'><span id='st' class='mono' style='font-size:12px;color:#94A3B8'>Sincronizando...</span><button onclick='carregarTudo()' class='btn btn-gold'>Atualizar Cotacoes</button></div>
+</div>
+<div class='card mb-6' style='border-color:rgba(245,158,11,.45)'>
+  <div class='justify-between mb-4'>
+    <div><span class='badge'>COMITE DE ESTRATEGIA KNZ</span><h2 style='font-size:19px;font-weight:800'>Onde Investir no Momento (Por Perfil)</h2></div>
+    <button onclick='carregarEstrategia()' class='btn btn-gold'>Atualizar Tese com IA</button>
+  </div>
+  <div id='box-estrategia' class='box-text'>Carregando recomendacoes estrategicas...</div>
+</div>
+<div class='card mb-6'>
+  <h2 style='font-size:13px;color:#F59E0B;text-transform:uppercase;margin-bottom:12px'>Pesquisa Financeira em Tempo Real</h2>
+  <div class='flex-row'><input id='q-fin' class='input' style='flex:1;min-width:240px' placeholder='Ex: ITUB4, Banco do Brasil dividendos, MXRF11, Tesouro IPCA...'><button onclick='pesqFin()' class='btn btn-gold'>Pesquisar Agora</button></div>
+  <div id='res-fin' style='display:none' class='mt-4'><div id='res-fin-txt' class='box-text mb-4'></div><div id='res-fin-links' class='grid-3'></div></div>
+</div>
+<div class='grid-4 mb-6'>
+  <div class='card'><div style='font-size:12px;color:#94A3B8'>Meta Selic (BCB)</div><div id='m-selic' class='mono' style='font-size:26px;font-weight:800;color:#F59E0B'>--%</div></div>
+  <div class='card'><div style='font-size:12px;color:#94A3B8'>Taxa CDI (a.a.)</div><div id='m-cdi' class='mono' style='font-size:26px;font-weight:800;color:#38BDF8'>--%</div></div>
+  <div class='card'><div style='font-size:12px;color:#94A3B8'>IPCA 12m (BCB)</div><div id='m-ipca' class='mono' style='font-size:26px;font-weight:800;color:#F43F5E'>--%</div></div>
+  <div class='card'><div style='font-size:12px;color:#94A3B8'>Juro Real Estimado</div><div id='m-real' class='mono' style='font-size:26px;font-weight:800;color:#10B981'>--%</div></div>
+</div>
+<div class='card mb-6'>
+  <div class='justify-between mb-4'>
+    <div><h2 style='font-size:17px;font-weight:700'>Simulador de Renda Fixa (Liquido de IR)</h2><p style='font-size:12px;color:#94A3B8'>Calculado com o CDI oficial do Banco Central</p></div>
+    <div class='flex-row'><input id='rf-v' type='number' value='10000' oninput='simRF()' class='input mono' style='width:140px'><select id='rf-m' onchange='simRF()'><option value='6'>6 meses</option><option value='12' selected>12 meses</option><option value='24'>24 meses</option><option value='36'>36 meses</option></select></div>
+  </div>
+  <div id='rf-res' class='grid-4'></div>
+</div>
+<div id='cards-ind' class='grid-4 mb-6'></div>
+<div class='card mb-6'>
+  <div class='justify-between mb-4'><h2 id='ch-t' style='font-size:17px;font-weight:700'>Grafico Historico (Clique em um ativo)</h2><span id='ch-b' class='badge mono'>B3 / GLOBAL</span></div>
+  <div style='height:250px'><canvas id='grafico'></canvas></div>
+</div>
+<div id='setores-box' class='mb-6' style='display:flex;flex-direction:column;gap:20px'></div>
+<div class='card'>
+  <div class='justify-between mb-4'><h2 style='font-size:17px;font-weight:700'>Analise por Setor (IA + Noticias)</h2><div class='flex-row'><select id='sel-setor'>{% for s in setores %}<option value='{{ s }}'>{{ s }}</option>{% endfor %}</select><button onclick='analisarSetor()' class='btn btn-gold'>Gerar Relatorio</button></div></div>
+  <div id='box-setor' class='box-text'>Selecione um setor acima e clique em Gerar Relatorio.</div>
+</div>
+<script>
+let gData = null, chart = null;
+function fmt(v, m) {
+  return m === 'USD' ? 'US$ ' + v.toLocaleString('en-US', {minimumFractionDigits: 2}) : 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits: 2});
+}
+function plot(a) {
+  if (!a || !a.historico) return;
+  document.getElementById('ch-t').innerText = 'Historico: ' + a.nome;
+  document.getElementById('ch-b').innerText = fmt(a.atual, a.moeda) + ' (' + (a.variacao >= 0 ? '+' : '') + a.variacao + '%)';
+  const ctx = document.getElementById('grafico').getContext('2d');
+  if (chart) chart.destroy();
+  const c = a.variacao >= 0 ? '#10B981' : '#F43F5E';
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: a.datas, datasets: [{ data: a.historico, borderColor: c, backgroundColor: 'rgba(245,158,11,0.12)', fill: true, tension: 0.3 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+  });
+}
+function simRF() {
+  const v = parseFloat(document.getElementById('rf-v').value) || 10000;
+  const m = parseInt(document.getElementById('rf-m').value) || 12;
+  const cdi = gData ? gData.macro.cdi : 13.9;
+  const ir = m <= 6 ? 0.225 : (m <= 12 ? 0.20 : (m <= 24 ? 0.175 : 0.15));
+  const an = m / 12;
+  const ops = [
+    { n: 'CDB 115% CDI', t: cdi * 1.15, i: false },
+    { n: 'Tesouro Selic / CDB 100%', t: cdi, i: false },
+    { n: 'LCI / LCA 93% CDI (Isento)', t: cdi * 0.93, i: true },
+    { n: 'Poupanca', t: 7.40, i: true }
+  ];
+  document.getElementById('rf-res').innerHTML = ops.map(o => {
+    const b = v * Math.pow(1 + o.t / 100, an);
+    const l = o.i ? b : v + (b - v) * (1 - ir);
+    return `<div style='background:#050811;border:1px solid #1E293B;border-radius:12px;padding:16px'><div style='font-size:13px;font-weight:700'>${o.n}</div><div class='mono' style='font-size:20px;font-weight:800;color:#10B981;margin-top:4px'>R$ ${l.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}</div><div class='mono' style='font-size:12px;color:#94A3B8'>+ R$ ${(l-v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})} liquido</div></div>`;
+  }).join('');
+}
+function cardA(a) {
+  const p = a.variacao >= 0;
+  return `<button onclick='plot(${JSON.stringify(a)})' class='card' style='padding:16px;text-align:left;width:100%'><div class='justify-between' style='margin-bottom:6px'><b class='mono' style='font-size:14px'>${a.nome}</b><span class='${p?'pos':'neg'} mono'>${p?'+':''}${a.variacao}%</span></div><div class='mono' style='font-size:18px;font-weight:800'>${fmt(a.atual,a.moeda)}</div><div style='font-size:11px;color:#F59E0B;margin-top:4px'>Ver grafico →</div></button>`;
+}
+async function carregarTudo() {
+  document.getElementById('st').innerText = 'Atualizando...';
+  const r = await fetch('/api/mercado-completo');
+  gData = await r.json();
+  document.getElementById('m-selic').innerText = gData.macro.selic + '%';
+  document.getElementById('m-cdi').innerText = gData.macro.cdi + '%';
+  document.getElementById('m-ipca').innerText = gData.macro.ipca + '%';
+  document.getElementById('m-real').innerText = (((1 + gData.macro.selic/100)/(1 + gData.macro.ipca/100) - 1)*100).toFixed(2) + '%';
+  simRF();
+  document.getElementById('cards-ind').innerHTML = Object.values(gData.indices).map(cardA).join('');
+  const f = Object.values(gData.indices);
+  if (f) plot(f);
+  document.getElementById('setores-box').innerHTML = Object.entries(gData.setores).map(([s, ats]) => `<div class='card'><h3 style='font-size:15px;font-weight:800;color:#F59E0B;text-transform:uppercase;margin-bottom:12px'>${s}</h3><div class='grid-6'>${Object.values(ats).map(cardA).join('')}</div></div>`).join('');
+  document.getElementById('st').innerText = 'Atualizado: ' + gData.atualizado_em;
+}
+async function carregarEstrategia() {
+  document.getElementById('box-estrategia').innerText = 'Analisando cenario atual...';
+  const r = await fetch('/api/estrategia-momento');
+  const d = await r.json();
+  document.getElementById('box-estrategia').innerText = d.estrategia;
+}
+async function pesqFin() {
+  const termo = document.getElementById('q-fin').value.trim();
+  if (!termo) return;
+  const box = document.getElementById('res-fin');
+  box.style.display = 'block';
+  document.getElementById('res-fin-txt').innerText = 'Pesquisando ao vivo...';
+  const r = await fetch('/api/pesquisa-financeira', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({termo}) });
+  const d = await r.json();
+  if (d.cotacao) plot(d.cotacao);
+  document.getElementById('res-fin-txt').innerText = d.resumo;
+  document.getElementById('res-fin-links').innerHTML = (d.noticias || []).map(n => `<a href='${n.link}' target='_blank' class='card' style='padding:14px'><div style='font-size:13px;font-weight:700;margin-bottom:4px'>${n.titulo}</div><div style='font-size:12px;color:#94A3B8'>${n.resumo}</div></a>`).join('');
+}
+async function analisarSetor() {
+  const s = document.getElementById('sel-setor').value;
+  document.getElementById('box-setor').innerText = 'Gerando relatorio...';
+  const r = await fetch('/api/analise-setor/' + encodeURIComponent(s));
+  const d = await r.json();
+  document.getElementById('box-setor').innerText = d.analise;
+}
+carregarTudo(); carregarEstrategia();
+</script>
+{% endblock %}

@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+jinja2
+yfinance
+aiohttp
+feedparser
+openai
+python-dotenv
+duckduckgo-search
+pydantic
