@@ -1,8 +1,8 @@
 import time, os, json, re, aiohttp, feedparser
 from datetime import datetime
-from typing import List, Dict, Optional
+from typing import List, Dict
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 import yfinance as yf
@@ -16,18 +16,17 @@ except ImportError:
 
 load_dotenv()
 CACHE_MEM = dict()
+REQ_LOG = dict()
+
 app = FastAPI(title="Knz Financeira e Sucesso", docs_url=None, redoc_url=None)
 templates = Jinja2Templates(directory="templates")
-
-from fastapi.responses import JSONResponse
-REQ_LOG = {}
 
 @app.middleware("http")
 async def seguranca_middleware(request: Request, call_next):
     ip = request.client.host if request.client else "0.0.0.0"
     if request.url.path.startswith("/api/"):
         now = time.time()
-        hist = [t for t in REQ_LOG.get(ip, []) if now - t < 60]
+        hist = [t for t in REQ_LOG.get(ip, list()) if now - t < 60]
         if len(hist) >= 25:
             return JSONResponse(status_code=429, content={"detail": "Muitas requisicoes. Aguarde 1 minuto."})
         hist.append(now)
@@ -37,16 +36,13 @@ async def seguranca_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
-base_api = "http://" + "127.0.0.1:31415/v1"
-client = OpenAI(api_key=os.getenv("FREELLM_API_KEY") or "freellmapi", base_url=base_api)
 
-class SimuladoRequest(BaseModel):
-    materia: str
-    quantidade: int = 5
-    banca: Optional[str] = None
+url_groq = "https://" + "://groq.com"
+client = OpenAI(api_key=os.getenv("FREELLM_API_KEY") or "freellmapi", base_url=os.getenv("OPENAI_BASE_URL", url_groq))
+AI_MODEL = os.getenv("AI_MODEL", "llama-3.3-70b-versatile")
 
 class PesquisaRequest(BaseModel):
-    termo: str = "" = ""
+    termo: str = ""
 
 SETORES = {
     "Bancos & Financeiro": ["ITUB4.SA", "BBAS3.SA", "BBDC4.SA", "BPAC11.SA", "SANB11.SA", "B3SA3.SA"],
@@ -64,7 +60,6 @@ RSS_PROMOCOES = {
     "Mercado": GNEWS + "promocao+desconto+supermercado+cashback",
     "Moda": GNEWS + "promocao+desconto+roupas+tenis"
 }
-
 def pesquisar_web(query: str, max_results: int = 8) -> List[Dict]:
     if DDGS is None:
         return list()
@@ -137,11 +132,10 @@ def obter_cotacoes(symbols: List[str]) -> Dict:
     if dados:
         CACHE_MEM[key] = {"ts": now, "data": dados}
     return dados
+
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", dict())
-
-))})
 
 @app.get("/financeiro", response_class=HTMLResponse)
 async def financeiro_page(request: Request):
@@ -168,7 +162,7 @@ async def api_estrategia():
     noticias = pesquisar_web("onde investir agora selic bolsa acoes fiis renda fixa brasil", 5)
     prompt = f"Comite Knz Financeira e Sucesso (Selic {macro['selic']}%, CDI {macro['cdi']}%, IPCA {macro['ipca']}%). Recomende de forma executiva o que avaliar agora para: 1) Perfil Conservador, 2) Perfil Moderado, 3) Perfil Arrojado. Noticias: {json.dumps([n['titulo'] for n in noticias], ensure_ascii=False)}"
     try:
-        resp = client.chat.completions.create(model=os.getenv("AI_MODEL", "llama-3.3-70b-versatile"), messages=[{"role": "user", "content": prompt}], temperature=0.3, max_tokens=900)
+        resp = client.chat.completions.create(model=AI_MODEL, messages=[{"role": "user", "content": prompt}], temperature=0.3, max_tokens=900)
         texto = resp.choices.message.content
     except Exception:
         texto = f"CENARIO ATUAL (Selic {macro['selic']}% | IPCA {macro['ipca']}%):\n\n• CONSERVADOR: Priorize Tesouro Selic, CDBs 100-115% CDI com liquidez e LCI/LCA isentas de IR.\n• MODERADO: Combine 60% pos-fixado/IPCA+ com 25% Fundos Imobiliarios (HGLG11, KNCR11, MXRF11) e 15% acoes pagadoras de dividendos.\n• ARROJADO: Bancos solidos (ITUB4, BBAS3), energia/saneamento (AXIA3, TAEE11, SBSP3) e exportadoras (VALE3, WEGE3)."
@@ -178,12 +172,12 @@ async def api_estrategia():
 
 @app.post("/api/pesquisa-financeira")
 async def api_pesquisa_fin(req: PesquisaRequest):
-    termo = re.sub(r"[<>\"\';]", "", req.termo.strip())[:120]
+    termo = re.sub(r"[<>\"';]", "", req.termo.strip())[:120]
     noticias = pesquisar_web(f"{termo} mercado financeiro investimentos brasil", 6)
     tm = re.search(r"\b([A-Z]{4}[0-9]{1,2})\b", termo.upper())
     cotacao = obter_cotacoes([tm.group(1) + ".SA"]).get(tm.group(1) + ".SA") if tm else None
     try:
-        resp = client.chat.completions.create(model=os.getenv("AI_MODEL", "llama-3.3-70b-versatile"), messages=[{"role": "user", "content": f"Analise executiva Knz sobre '{termo}' com base em: {json.dumps(noticias[:4], ensure_ascii=False)}"}], temperature=0.3, max_tokens=700)
+        resp = client.chat.completions.create(model=AI_MODEL, messages=[{"role": "user", "content": f"Analise executiva Knz sobre '{termo}' com base em: {json.dumps(noticias[:4], ensure_ascii=False)}"}], temperature=0.3, max_tokens=700)
         resumo = resp.choices.message.content
     except Exception:
         resumo = "Fontes e dados em tempo real carregados abaixo."
@@ -191,10 +185,12 @@ async def api_pesquisa_fin(req: PesquisaRequest):
 
 @app.get("/api/analise-setor/{setor}")
 async def api_analise_setor(setor: str):
+    if setor not in SETORES:
+        raise HTTPException(status_code=404, detail="Setor nao encontrado")
     noticias = pesquisar_web(f"{setor} acoes bolsa brasil perspectivas", 5)
     cotacoes = obter_cotacoes(SETORES.get(setor, list()))
     try:
-        resp = client.chat.completions.create(model=os.getenv("AI_MODEL", "llama-3.3-70b-versatile"), messages=[{"role": "user", "content": f"Relatorio institucional Knz sobre '{setor}'. Cotacoes: {json.dumps(cotacoes, ensure_ascii=False)}. Noticias: {json.dumps([n['titulo'] for n in noticias], ensure_ascii=False)}"}], temperature=0.3, max_tokens=800)
+        resp = client.chat.completions.create(model=AI_MODEL, messages=[{"role": "user", "content": f"Relatorio institucional Knz sobre '{setor}'. Cotacoes: {json.dumps(cotacoes, ensure_ascii=False)}. Noticias: {json.dumps([n['titulo'] for n in noticias], ensure_ascii=False)}"}], temperature=0.3, max_tokens=800)
         analise = resp.choices.message.content
     except Exception:
         analise = f"Analise {setor}: Acompanhe multiplos P/L, Dividend Yield e sensibilidade a juros."
@@ -212,6 +208,6 @@ async def api_promocoes(categoria: str):
 
 @app.post("/api/pesquisa-promocao")
 async def api_pesquisa_promo(req: PesquisaRequest):
-    web_res = pesquisar_web(f"promocao menor preco cupom {req.termo} brasil", 9)
+    termo = re.sub(r"[<>\"';]", "", req.termo.strip())[:120]
+    web_res = pesquisar_web(f"promocao menor preco cupom {termo} brasil", 9)
     return {"ofertas": [{"titulo": i["titulo"], "fonte": i["fonte"], "link": i["link"], "tag": "BUSCA REAL"} for i in web_res]}
-
