@@ -108,7 +108,7 @@ async def api_promocoes(categoria: str):
 
 @app.post("/api/pesquisa-promocao")
 async def api_pesquisa_promo(req: PesquisaRequest):
-    termo = re.sub(r"[<>"';]", "", req.termo.strip())[:120]
+    termo = re.sub(r"[^\w\s-]", "", req.termo.strip())[:120]
     ofertas = buscar_ofertas_brasil(termo, 12)
     if len(ofertas) < 4:
         q_enc = termo.replace(" ", "+")
